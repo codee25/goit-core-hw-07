@@ -30,17 +30,18 @@ class Phone(Field):
 
 class Birthday(Field):
     def __init__(self, value):
-        if isinstance(value, date):
-            self.value = value
-        else:
+        # Store birthday as a string in format DD.MM.YYYY (per requirement)
+        if isinstance(value, str):
             try:
-                dt = datetime.strptime(value, "%d.%m.%Y").date()
-                self.value = dt
+                datetime.strptime(value, "%d.%m.%Y")  # validate format
+                self.value = value
             except Exception:
                 raise ValueError("Invalid date format. Use DD.MM.YYYY")
+        else:
+            raise ValueError("Birthday must be a string in format DD.MM.YYYY")
 
     def __str__(self):
-        return self.value.strftime("%d.%m.%Y")
+        return self.value
 
 
 class Record:
@@ -116,11 +117,18 @@ class AddressBook(UserDict):
         for rec in self.data.values():
             if rec.birthday is None:
                 continue
+            # Birthday.value is a string 'DD.MM.YYYY' — convert to date for calculations
+            try:
+                bday_date = datetime.strptime(rec.birthday.value, "%d.%m.%Y").date()
+            except Exception:
+                # skip invalid formats
+                continue
+
             # дата народження в поточному році
-            bday_this_year = rec.birthday.value.replace(year=today.year)
+            bday_this_year = bday_date.replace(year=today.year)
             # якщо вже пройшла в цьому році — беремо наступний рік
             if bday_this_year < today:
-                bday_this_year = rec.birthday.value.replace(year=today.year + 1)
+                bday_this_year = bday_date.replace(year=today.year + 1)
 
             # Якщо дата потрапляє в інтервал [today, end_day]
             if today <= bday_this_year <= end_day:
@@ -144,10 +152,19 @@ def input_error(func):
         try:
             return func(*args, **kwargs)
         except ValueError as ve:
-            return f"ValueError: {ve}"
+            msg = str(ve)
+            if (
+                "not enough values to unpack" in msg
+                or "too many values to unpack" in msg
+            ):
+                return "Not enough or too many arguments provided for this command."
+            return f"Invalid value: {msg}"
         except IndexError:
-            return "Enter the argument for the command (e.g., name)."
+            return "Not enough arguments provided for the command."
         except KeyError:
+            return "Contact not found."
+        except AttributeError:
+            # e.g., when trying to access attributes on None (missing contact)
             return "Contact not found."
         except Exception as e:
             return f"An unexpected error occurred: {e}"
@@ -190,8 +207,6 @@ def change_contact(args, book: AddressBook):
     # change [name] [old_phone] [new_phone]
     name, old_phone, new_phone, *_ = args
     record = book.find(name)
-    if record is None:
-        raise KeyError("Contact not found.")
     record.edit_phone(old_phone, new_phone)
     return "Contact updated."
 
@@ -201,8 +216,6 @@ def show_phone(args, book: AddressBook):
     # phone [name]
     name = args[0]
     record = book.find(name)
-    if record is None:
-        raise KeyError("Contact not found.")
     if not record.phones:
         return "This contact has no phones."
     return ", ".join(p.value for p in record.phones)
@@ -230,8 +243,6 @@ def show_birthday(args, book: AddressBook):
     # show-birthday [name]
     name = args[0]
     record = book.find(name)
-    if record is None:
-        raise KeyError("Contact not found.")
     if record.birthday is None:
         return "Birthday not set for this contact."
     return str(record.birthday)
